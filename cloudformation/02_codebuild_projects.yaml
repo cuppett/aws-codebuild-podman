@@ -318,7 +318,7 @@ Resources:
           "  post_build:",
           "    commands:",
           "      - echo Pushing the container manifest...",
-          "      - echo NOTE: these flags MUST stay identical to the architecture pushes; converting only here rewrites the child digests and leaves untagged duplicates in ECR",
+          "      - echo \"NOTE - keep --format and --compression-format identical to the architecture pushes; converting only here rewrites the child digests and leaves untagged duplicates in ECR\"",
           "      - podman manifest push --format v2s2 --compression-format=gzip $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG",
           "      - echo Build completed on `date`"]]
         Type: NO_SOURCE
