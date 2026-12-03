@@ -212,7 +212,8 @@ Resources:
           "    commands:",
           "      - echo Build completed on `date`",
           "      - echo Pushing the container image...",
-          "      - podman push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG-amd64",
+          "      - podman push --format v2s2 --compression-format=gzip $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG-amd64",
+          "      - if [ -n \"$ALIAS_TAG\" ]; then echo Publishing the amd64 image under the target tag; podman tag $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG-amd64 $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG && podman push --format v2s2 --compression-format=gzip $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG; fi",
           "      - echo Build completed on `date`"]]
         Type: CODEPIPELINE
       TimeoutInMinutes: !Ref BuildTimeout
@@ -268,7 +269,8 @@ Resources:
           "    commands:",
           "      - echo Build completed on `date`",
           "      - echo Pushing the container image...",
-          "      - podman push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG-aarch64",
+          "      - podman push --format v2s2 --compression-format=gzip $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG-aarch64",
+          "      - if [ -n \"$ALIAS_TAG\" ]; then echo Publishing the aarch64 image under the target tag; podman tag $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG-aarch64 $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG && podman push --format v2s2 --compression-format=gzip $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG; fi",
           "      - echo Build completed on `date`"]]
         Type: CODEPIPELINE
       TimeoutInMinutes: !Ref BuildTimeout
@@ -316,6 +318,7 @@ Resources:
           "  post_build:",
           "    commands:",
           "      - echo Pushing the container manifest...",
+          "      - echo NOTE: these flags MUST stay identical to the architecture pushes; converting only here rewrites the child digests and leaves untagged duplicates in ECR",
           "      - podman manifest push --format v2s2 --compression-format=gzip $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME:$IMAGE_TAG",
           "      - echo Build completed on `date`"]]
         Type: NO_SOURCE
