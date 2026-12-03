@@ -21,6 +21,7 @@ Inspired by: [AWS DevOps Blog: Creating multi-architecture Docker images to supp
 
 - [x] Create all required resources with [CloudFormation][cloudformation]
 - [x] Build multi-arch containers with CodeBuild and CodePipeline using podman
+- [x] Choose the architectures per pipeline (AMD64, ARM64, or both)
 - [x] Allow squashing image layers
 - [x] Pipelines triggered periodically and on source code changes
 - [x] Support S2I builders
@@ -141,6 +142,16 @@ As of this writing here are the versions used/observed in this project:
 * Podman: 5.1.0
 * CodeBuild kernel: 4.14.291-218.527.amzn2.x86_64
 
+### One push format, everywhere
+
+Every push this template makes is `podman push --format v2s2 --compression-format=gzip`,
+the manifest push included. That conversion rewrites the manifest it is handed, which is
+harmless exactly once: performing it at the per-architecture push is what makes the
+architecture tags and the manifest-list children the same digests. If the manifest job
+is ever the only place asking for the conversion, it rewrites the children into new,
+untagged images and leaves the per-architecture tags pointing at digests the manifest
+list does not reference. Keep the flags identical across all three build projects.
+
 Once again, you will create a new CloudFormation stack this time using the 
 02_codebuild_projects.yaml template.
 You can also use this template multiple times; however, it should only be necessary
@@ -176,10 +187,30 @@ Upon completion you should see a screen similar to the following:
 
 ![Successful pipeline](images/successful-pipeline.png)
 
-Also, in the ECR console, you should be able to see the previously submitted images and
-the newly tagged ones (for both architectures):
+Also, in the ECR console you should see a manifest list under the target tag and one
+image per architecture under the `-amd64`/`-aarch64` tags. Nothing should appear
+untagged: the manifest list and the per-architecture tags point at the same digests.
+(Older screenshots in this repository show extra untagged images — those were converted
+copies created when only the manifest push asked for `--format v2s2
+--compression-format=gzip`. Every push now asks for that conversion, so the manifest
+push has nothing left to convert.)
 
-![ECR images untagged](images/ecr_after_build.png)
+### Choosing the architectures
+
+Each pipeline takes two parameters, `IncludeAmd64` and `IncludeArm64` (both default
+`true`). At least one must be enabled, otherwise the stack update is rejected.
+
+| IncludeAmd64 | IncludeArm64 | What runs | What lands in ECR |
+|---|---|---|---|
+| true | true | `Build-AMD` and `Build-ARM` in parallel, then `Build-Manifests` | `<tag>` (a manifest list), `<tag>-amd64`, `<tag>-aarch64` |
+| true | false | `Build-AMD` only, no manifest stage | one image carrying both `<tag>` and `<tag>-amd64` |
+| false | true | `Build-ARM` only, no manifest stage | one image carrying both `<tag>` and `<tag>-aarch64` |
+
+Publishing the single-architecture image under the target tag as well keeps anything
+that pulls `<tag>` working, while the per-architecture tag stays available for consumers
+that pin an architecture (a container Lambda, for example). The pipeline passes that
+decision to the build as the `ALIAS_TAG` environment variable: empty when both
+architectures run, the target tag when exactly one runs.
 
 ## Creating "The Next One"
 
