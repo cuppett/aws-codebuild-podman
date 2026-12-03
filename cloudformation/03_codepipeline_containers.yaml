@@ -16,6 +16,20 @@ Parameters:
     AllowedValues:
     - "Containerfile"
     - "Source-to-Image"
+  IncludeAmd64:
+    Description: Build and publish the AMD64 image. When only one architecture is enabled it is also published under the target tag.
+    Type: String
+    Default: true
+    AllowedValues:
+      - true
+      - false
+  IncludeArm64:
+    Description: Build and publish the ARM64 image. When only one architecture is enabled it is also published under the target tag.
+    Type: String
+    Default: true
+    AllowedValues:
+      - true
+      - false
   BuilderImage:
     Description: "Self-assembling builder image to use (See also: https://github.com/openshift/source-to-image)"
     Type: String
@@ -112,6 +126,11 @@ Metadata:
         Parameters:
           - TargetTag
       - Label:
+          default: "Architectures"
+        Parameters:
+          - IncludeAmd64
+          - IncludeArm64
+      - Label:
           default: "Build Parameters"
         Parameters:
           - BuildSource
@@ -148,6 +167,10 @@ Metadata:
         default: "Pipeline ECR Image Trigger"
       TargetTag:
         default: "Target Tag"
+      IncludeAmd64:
+        default: "Include AMD64"
+      IncludeArm64:
+        default: "Include ARM64"
       ContainerFromRepo:
         default: "ECR Base Image Repository"
       ContainerFromTag:
@@ -164,10 +187,25 @@ Conditions:
   HasContainerFromTag: !Not [!Equals ["", !Ref ContainerFromTag]]
   NeedImageTrigger: !And [!Condition HasContainerFromRepo, !Condition EnableImageTrigger]
   S2I: !Equals [ "Source-to-Image", !Ref BuildStrategy ]
+  BuildAmd64: !Equals ["true", !Ref IncludeAmd64]
+  BuildArm64: !Equals ["true", !Ref IncludeArm64]
+  BuildBothArches: !And [!Condition BuildAmd64, !Condition BuildArm64]
+
+Rules:
+  AtLeastOneArchitecture:
+    Assertions:
+      - Assert: !Or [!Equals ["true", !Ref IncludeAmd64], !Equals ["true", !Ref IncludeArm64]]
+        AssertDescription: At least one of IncludeAmd64 or IncludeArm64 must be enabled.
 
 Resources:
   Pipeline:
     Type: AWS::CodePipeline::Pipeline
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks:
+            - E3032   # Actions list is composed entirely of Fn::If entries; the AtLeastOneArchitecture
+                      # Rule guarantees at least one arch action exists at deploy time.
     Properties:
       ArtifactStore:
         Location: !ImportValue
@@ -217,73 +255,84 @@ Resources:
                 Namespace: SourceVariables
         - Name: Build-Containers
           Actions:
-            - Name: Build-AMD
-              ActionTypeId:
-                Category: Build
-                Owner: AWS
-                Provider: CodeBuild
-                Version: 1
-              Configuration:
-                ProjectName: !ImportValue
-                  'Fn::Sub': '${BuildStackName}-Amd64Build'
-                EnvironmentVariables: !Join ["", ["[",
-                    "{\"name\":\"IMAGE_TAG\",\"value\":\"", !Ref TargetTag, "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"IMAGE_REPO_NAME\",\"value\":\"", Fn::ImportValue: !Sub "${RepositoryStackName}-ImageRepositoryName", "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"FROM\",\"value\":\"", !If [ HasContainerFromRepo,
-                    !Join [ "", [ !Ref "AWS::AccountId", ".dkr.ecr.", !Ref "AWS::Region", ".amazonaws.com/", !Ref ContainerFromRepo,
-                                  !If [ HasContainerFromTag, !Join [ "", [ ":", !Ref ContainerFromTag ] ], "" ] ] ], "" ], "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"CONTAINERFILE\",\"value\":\"", !Ref Containerfile, "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"CONTEXT_ROOT\",\"value\":\"", !Ref ContextRoot, "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"S2I\",\"value\":\"", !If [S2I, "true", ""], "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"BUILDER_IMAGE\",\"value\":\"", !If [S2I, !Ref BuilderImage, ""], "\",\"type\":\"PLAINTEXT\"}",
-                    "]"
-                ]]
-              Region: !Ref "AWS::Region"
-              InputArtifacts:
-                - Name: SourceArtifact
-            - Name: Build-ARM
-              ActionTypeId:
-                Category: Build
-                Owner: AWS
-                Provider: CodeBuild
-                Version: 1
-              Configuration:
-                ProjectName: !ImportValue
-                  'Fn::Sub': '${BuildStackName}-Aarch64Build'
-                EnvironmentVariables: !Join ["", ["[",
-                    "{\"name\":\"IMAGE_TAG\",\"value\":\"", !Ref TargetTag, "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"IMAGE_REPO_NAME\",\"value\":\"", Fn::ImportValue: !Sub "${RepositoryStackName}-ImageRepositoryName", "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"FROM\",\"value\":\"", !If [ HasContainerFromRepo,
-                    !Join [ "", [ !Ref "AWS::AccountId", ".dkr.ecr.", !Ref "AWS::Region", ".amazonaws.com/", !Ref ContainerFromRepo,
-                                  !If [ HasContainerFromTag, !Join [ "", [ ":", !Ref ContainerFromTag ] ], "" ] ] ], "" ], "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"CONTAINERFILE\",\"value\":\"", !Ref Containerfile, "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"CONTEXT_ROOT\",\"value\":\"", !Ref ContextRoot, "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"S2I\",\"value\":\"", !If [S2I, "true", ""], "\",\"type\":\"PLAINTEXT\"},",
-                    "{\"name\":\"BUILDER_IMAGE\",\"value\":\"", !If [S2I, !Ref BuilderImage, ""], "\",\"type\":\"PLAINTEXT\"}",
-                    "]"
-                ]]
-              Region: !Ref "AWS::Region"
-              InputArtifacts:
-                - Name: SourceArtifact
-        - Name: Build-Manifests
-          Actions:
-            - Name: Build-Manifests
-              ActionTypeId:
-                Category: Build
-                Owner: AWS
-                Provider: CodeBuild
-                Version: 1
-              Configuration:
-                ProjectName: !ImportValue
-                  'Fn::Sub': '${BuildStackName}-ManifestBuild'
-                EnvironmentVariables: !Join ["", ["[",
-                                                  "{\"name\":\"IMAGE_TAG\",\"value\":\"", !Ref TargetTag, "\",\"type\":\"PLAINTEXT\"},",
-                                                  "{\"name\":\"IMAGE_REPO_NAME\",\"value\":\"", Fn::ImportValue: !Sub "${RepositoryStackName}-ImageRepositoryName", "\",\"type\":\"PLAINTEXT\"}",
-                                                  "]"
-                ]]
-              Region: !Ref "AWS::Region"
-              InputArtifacts:
-                - Name: SourceArtifact
+            - !If
+              - BuildAmd64
+              - Name: Build-AMD
+                ActionTypeId:
+                  Category: Build
+                  Owner: AWS
+                  Provider: CodeBuild
+                  Version: 1
+                Configuration:
+                  ProjectName: !ImportValue
+                    'Fn::Sub': '${BuildStackName}-Amd64Build'
+                  EnvironmentVariables: !Join ["", ["[",
+                      "{\"name\":\"IMAGE_TAG\",\"value\":\"", !Ref TargetTag, "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"IMAGE_REPO_NAME\",\"value\":\"", Fn::ImportValue: !Sub "${RepositoryStackName}-ImageRepositoryName", "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"FROM\",\"value\":\"", !If [ HasContainerFromRepo,
+                      !Join [ "", [ !Ref "AWS::AccountId", ".dkr.ecr.", !Ref "AWS::Region", ".amazonaws.com/", !Ref ContainerFromRepo,
+                                    !If [ HasContainerFromTag, !Join [ "", [ ":", !Ref ContainerFromTag ] ], "" ] ] ], "" ], "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"CONTAINERFILE\",\"value\":\"", !Ref Containerfile, "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"CONTEXT_ROOT\",\"value\":\"", !Ref ContextRoot, "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"S2I\",\"value\":\"", !If [S2I, "true", ""], "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"ALIAS_TAG\",\"value\":\"", !If [BuildBothArches, "", !Ref TargetTag], "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"BUILDER_IMAGE\",\"value\":\"", !If [S2I, !Ref BuilderImage, ""], "\",\"type\":\"PLAINTEXT\"}",
+                      "]"
+                  ]]
+                Region: !Ref "AWS::Region"
+                InputArtifacts:
+                  - Name: SourceArtifact
+              - !Ref "AWS::NoValue"
+            - !If
+              - BuildArm64
+              - Name: Build-ARM
+                ActionTypeId:
+                  Category: Build
+                  Owner: AWS
+                  Provider: CodeBuild
+                  Version: 1
+                Configuration:
+                  ProjectName: !ImportValue
+                    'Fn::Sub': '${BuildStackName}-Aarch64Build'
+                  EnvironmentVariables: !Join ["", ["[",
+                      "{\"name\":\"IMAGE_TAG\",\"value\":\"", !Ref TargetTag, "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"IMAGE_REPO_NAME\",\"value\":\"", Fn::ImportValue: !Sub "${RepositoryStackName}-ImageRepositoryName", "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"FROM\",\"value\":\"", !If [ HasContainerFromRepo,
+                      !Join [ "", [ !Ref "AWS::AccountId", ".dkr.ecr.", !Ref "AWS::Region", ".amazonaws.com/", !Ref ContainerFromRepo,
+                                    !If [ HasContainerFromTag, !Join [ "", [ ":", !Ref ContainerFromTag ] ], "" ] ] ], "" ], "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"CONTAINERFILE\",\"value\":\"", !Ref Containerfile, "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"CONTEXT_ROOT\",\"value\":\"", !Ref ContextRoot, "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"S2I\",\"value\":\"", !If [S2I, "true", ""], "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"ALIAS_TAG\",\"value\":\"", !If [BuildBothArches, "", !Ref TargetTag], "\",\"type\":\"PLAINTEXT\"},",
+                      "{\"name\":\"BUILDER_IMAGE\",\"value\":\"", !If [S2I, !Ref BuilderImage, ""], "\",\"type\":\"PLAINTEXT\"}",
+                      "]"
+                  ]]
+                Region: !Ref "AWS::Region"
+                InputArtifacts:
+                  - Name: SourceArtifact
+              - !Ref "AWS::NoValue"
+        - !If
+          - BuildBothArches
+          - Name: Build-Manifests
+            Actions:
+              - Name: Build-Manifests
+                ActionTypeId:
+                  Category: Build
+                  Owner: AWS
+                  Provider: CodeBuild
+                  Version: 1
+                Configuration:
+                  ProjectName: !ImportValue
+                    'Fn::Sub': '${BuildStackName}-ManifestBuild'
+                  EnvironmentVariables: !Join ["", ["[",
+                                                    "{\"name\":\"IMAGE_TAG\",\"value\":\"", !Ref TargetTag, "\",\"type\":\"PLAINTEXT\"},",
+                                                    "{\"name\":\"IMAGE_REPO_NAME\",\"value\":\"", Fn::ImportValue: !Sub "${RepositoryStackName}-ImageRepositoryName", "\",\"type\":\"PLAINTEXT\"}",
+                                                    "]"
+                  ]]
+                Region: !Ref "AWS::Region"
+                InputArtifacts:
+                  - Name: SourceArtifact
+          - !Ref "AWS::NoValue"
 
   PipelineSourceRule:
     Type: AWS::Events::Rule
