@@ -234,6 +234,11 @@ the correct remote references — no FROM substitution is performed for this tri
 and the event is purely a wake-up signal: EventBridge cannot pass a payload into
 pipeline variables.
 
+The same events fire when aws-ecr-mirror completes an outbound copy to a non-ECR
+destination (`origin: mirror-copy`, with `detail.source` set to the destination
+reference), so `RemoteImages` may also list a `ghcr.io/...` ref your build consumes
+and the pipeline will trigger when the mirror lands there.
+
 Pipelines with `PipelineRemoteTrigger=true` run in `SUPERSEDED` execution mode, so
 when several followed images change in the same observation sweep, the queued
 duplicate executions collapse into the newest one instead of rebuilding serially.
