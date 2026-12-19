@@ -26,6 +26,7 @@ Inspired by: [AWS DevOps Blog: Creating multi-architecture Docker images to supp
 - [x] Pipelines triggered periodically and on source code changes
 - [x] Support S2I builders
 - [x] Support FROM replacement & image triggers with private ECR repositories
+- [x] Support remote image triggers via aws-ecr-mirror events (no local ECR)
 - [x] Support operator builds with [Operator SDK](https://sdk.operatorframework.io/)
 - [x] Support external repositories (Github, Bitbucket)
 
@@ -211,6 +212,33 @@ that pulls `<tag>` working, while the per-architecture tag stays available for c
 that pin an architecture (a container Lambda, for example). The pipeline passes that
 decision to the build as the `ALIAS_TAG` environment variable: empty when both
 architectures run, the target tag when exactly one runs.
+
+### Remote image triggers (no local ECR)
+
+In addition to source pushes, cron schedules and local ECR image pushes, a pipeline can
+be triggered when a **remote** registry image changes, as observed by
+[aws-ecr-mirror]'s controller (observe-only rows — see its README). Two parameters
+control this:
+
+| Parameter              | Meaning                                                                 |
+|------------------------|-------------------------------------------------------------------------|
+| `PipelineRemoteTrigger`| Enable remote image event triggers (`true`/`false`, default `false`)     |
+| `RemoteImages`         | Comma-separated full refs (`registry/repo:tag`) to follow                |
+
+The refs in `RemoteImages` must match the `Source` values in the aws-ecr-mirror table
+byte-for-byte, tags included — the EventBridge rule matches the full emitted string.
+EventBridge pattern arrays are OR, so **one rule covers N remotes**: a pipeline whose
+build depends on a builder image and a runtime image lists both and rebuilds when
+either changes. The build still pulls by tag (the Containerfile must already contain
+the correct remote references — no FROM substitution is performed for this trigger),
+and the event is purely a wake-up signal: EventBridge cannot pass a payload into
+pipeline variables.
+
+Pipelines with `PipelineRemoteTrigger=true` run in `SUPERSEDED` execution mode, so
+when several followed images change in the same observation sweep, the queued
+duplicate executions collapse into the newest one instead of rebuilding serially.
+Leaving the parameter `false` (the default) preserves `QUEUED` behavior for every
+existing stack.
 
 ## Creating "The Next One"
 
